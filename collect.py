@@ -1,4 +1,5 @@
-import json, re, html, urllib.request, xml.etree.ElementTree as ET
+import json, math, re, html, urllib.request, xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -52,16 +53,44 @@ def read(source, url):
                    region=match(REGIONS, text, "Global"), ts=int(t.timestamp() * 1000),
                    date=t.astimezone(IST).strftime("%Y-%m-%d"))
 
-def words(s):
-    return {w for w in re.findall(r"[a-z]{4,}", s["headline"].lower())}
+ORDER = ["Reuters", "AP", "Al Jazeera", "BBC"]
+STOP = set("the and for with from that this after over into amid says said will has have are was were its his her their not but new more than what how why who out about against could would may news live update latest report first".split())
 
-def dedupe(items):
-    kept = []
-    for s in sorted(items, key=lambda s: (s["source"] == "BBC", -len(s["summary"]))):
-        a = words(s)
-        if not any(s["url"] == k["url"] or len(a & words(k)) >= 0.6 * max(1, min(len(a), len(words(k)))) for k in kept):
-            kept.append(s)
-    return sorted(kept, key=lambda s: -s["ts"])
+def words(s):
+    text = s["headline"].lower().replace("u.s.", "usa").replace("\u2019s", "").replace("'s", "")
+    return {w[:5] for w in re.findall(r"[a-z0-9]+", text) if len(w) > 2 and w not in STOP}
+
+def group(items):
+    flat = {}
+    for s in items:
+        for m in [s] + s.get("also", []):
+            flat.setdefault(m["url"], {**{k: v for k, v in s.items() if k != "also"}, **m})
+    flat = list(flat.values())
+    freq = Counter(w for s in flat for w in words(s))
+    weight = lambda ws: sum(math.log(1 + len(flat) / freq[w]) for w in ws)
+
+    def same(x, y):
+        a, b = words(x), words(y)
+        shared = a & b
+        places = [match(REGIONS, v["headline"], "") for v in (x, y)]
+        if all(places) and places[0] != places[1]:
+            return False
+        return (len(shared) >= 3 and abs(x["ts"] - y["ts"]) < 36 * 36e5
+                and weight(shared) >= 0.45 * min(weight(a), weight(b)))
+
+    groups = []
+    for s in sorted(flat, key=lambda s: (ORDER.index(s["source"]), -s["ts"])):
+        g = next((g for g in groups if same(g[0], s)), None)
+        g.append(s) if g else groups.append([s])
+    out = []
+    for lead, *rest in groups:
+        also, seen = [], {lead["source"]}
+        for m in rest:
+            if m["source"] not in seen:
+                seen.add(m["source"])
+                also.append({k: m[k] for k in ("source", "url", "headline", "summary", "ts", "date")})
+        out.append({**lead, "also": also})
+    return sorted(out, key=lambda s: -s["ts"])
 
 def main():
     try:
@@ -79,7 +108,7 @@ def main():
         count[source] = count.get(source, 0) + len(got)
     print(count)
     cutoff = (datetime.now(IST) - timedelta(days=6)).strftime("%Y-%m-%d")
-    stories = dedupe([s for s in new + old if s["date"] >= cutoff])
+    stories = group([s for s in new + old if s["date"] >= cutoff])
     json.dump(dict(updated=datetime.now(IST).strftime("%d %b, %I:%M %p"),
                    missing=[n for n, c in count.items() if not c], stories=stories), open("news.json", "w"))
 

@@ -36,7 +36,7 @@ article p{margin:0;max-width:70ch}
 .act{display:flex;gap:18px;margin-top:auto;font-weight:600}a.btn{color:var(--red)}.x{margin-left:auto}
 #status{margin:0 0 12px;color:var(--soft)}#status:empty{display:none}
 @media (max-width:700px){.cols{grid-template-columns:1fr}aside div{flex-direction:row;flex-wrap:wrap;gap:4px;margin-bottom:12px}aside button{gap:6px}nav button{padding:8px 14px}}
-article{position:relative}h2 a{color:inherit;text-decoration:none}h2 a::after{content:"";position:absolute;inset:0}.tags,.act{position:relative;z-index:1;align-self:flex-start}.act{align-self:stretch}
+article{position:relative}h2 a{color:inherit;text-decoration:none}h2 a::after{content:"";position:absolute;inset:0}.tags,.act{position:relative;z-index:1;align-self:flex-start}.act{align-self:stretch}.tags a{color:var(--red)}
 </style></head><body>
 <div class="wrap">
 <header><div><h1>Amrusha’s Daily News</h1><div id="date"></div></div><button id="refresh">Reload</button></header>
@@ -54,7 +54,8 @@ let data={stories:[],missing:[],updated:""},saved=load("saved",[]),read=load("re
 let tab="Today",topic="",region="",error="";
 function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
 function btn(text,fn,cls,on){const b=el("button",text,cls);b.onclick=fn;if(on!==undefined)b.setAttribute("aria-pressed",on);return b}
-function base(){if(tab==="Saved")return saved;return data.stories.filter(s=>!gone.includes(s.url)&&(tab==="This week"?s.date>=day(6):s.date===day())&&(tab!=="Breaking"||Date.now()-s.ts<72e5))}
+const urls=s=>[s.url,...(s.also||[]).map(a=>a.url)];
+function base(){if(tab==="Saved")return saved;return data.stories.filter(s=>!urls(s).some(u=>gone.includes(u))&&(tab==="This week"?s.date>=day(6):s.date===day())&&(tab!=="Breaking"||Date.now()-s.ts<72e5))}
 function side(box,names,key,cur,set){box.replaceChildren(...["",...names].map(n=>{const b=btn(n||"All",()=>{set(n);render()},"",cur===n);b.append(el("span",String(base().filter(s=>!n||s[key]===n).length)));return b}))}
 function link(text,s,card,cls){const a=el("a",text,cls);a.href=s.url;a.target="_blank";a.rel="noopener";a.onclick=()=>{if(!read.includes(s.url)){read.push(s.url);save("read",read.slice(-1000))}card.className="read"};return a}
 function render(){
@@ -64,7 +65,7 @@ function render(){
   side($("regions"),[...new Set(base().map(s=>s.region).concat(region||[]))].sort(),"region",region,v=>region=v);
   const list=base().filter(s=>(!topic||s.topic===topic)&&(!region||s.region===region));
   $("list").replaceChildren(...list.map(s=>{
-    const a=el("article","",read.includes(s.url)?"read":""),tags=el("div","","tags"),h=el("h2"),act=el("div","","act");
+    const a=el("article","",urls(s).some(u=>read.includes(u))?"read":""),tags=el("div","","tags"),h=el("h2"),act=el("div","","act");
     tags.append(btn(s.region,()=>{region=s.region;render()}),btn(s.topic,()=>{topic=s.topic;render()}));
     h.append(link(s.headline,s,a));
     const kept=saved.some(x=>x.url===s.url);
@@ -73,6 +74,7 @@ function render(){
     const when=new Date(s.ts).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
     a.append(tags,h,el("div",s.source+", "+when,"meta"));
     if(s.summary)a.append(el("p",s.summary));
+    if(s.also&&s.also.length){const more=el("div","Also on:","tags");s.also.forEach(m=>more.append(link(m.source,m,a)));a.append(more)}
     a.append(act);return a}));
   $("status").textContent=error||(data.missing.length?"No stories last time from "+data.missing.join(", ")+".":list.length?"":"No stories here yet.");
   $("restore").hidden=tab==="Saved"||!gone.length;
