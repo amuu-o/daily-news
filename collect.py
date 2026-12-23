@@ -94,6 +94,13 @@ def group(items):
 
 PARTS = ("source", "url", "headline", "summary", "ts", "date")
 
+def normalise(answer):
+    found = [a for a in (answer if isinstance(answer, list) else [answer])
+             if isinstance(a, dict) and ("drop" in a or "groups" in a)]
+    if not found:
+        raise ValueError("unexpected reply: " + json.dumps(answer)[:200])
+    return {k: [x for a in found for x in a.get(k) or []] for k in ("drop", "groups")}
+
 def apply(stories, answer):
     drop = {i for i in answer.get("drop", []) if type(i) is int and 0 <= i < len(stories)}
     if len(drop) > 0.6 * len(stories):
@@ -148,7 +155,7 @@ def ask_gemini(stories):
                 print("Gemini attempt 1 failed, retrying:", e)
                 time.sleep(20)
         parts = reply["candidates"][0]["content"]["parts"]
-        result = apply(stories, json.loads("".join(p.get("text", "") for p in parts if not p.get("thought"))))
+        result = apply(stories, normalise(json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))))
         print("Gemini:", len(stories), "->", len(result))
         return result
     except Exception as e:
