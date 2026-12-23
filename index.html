@@ -37,12 +37,13 @@ article p{margin:0;max-width:70ch}
 #status{margin:0 0 12px;color:var(--soft)}#status:empty{display:none}
 @media (max-width:700px){.cols{grid-template-columns:1fr}aside div{flex-direction:row;flex-wrap:wrap;gap:4px;margin-bottom:12px}aside button{gap:6px}nav button{padding:8px 14px}}
 article{position:relative}h2 a{color:inherit;text-decoration:none}h2 a::after{content:"";position:absolute;inset:0}.tags,.act{position:relative;z-index:1;align-self:flex-start}.act{align-self:stretch}.tags a{color:var(--red)}
+.why{position:relative;z-index:1;display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);padding:6px;min-height:60px}#copy{text-decoration:underline}
 </style></head><body>
 <div class="wrap">
 <header><div><h1>Amrusha’s Daily News</h1><div id="date"></div></div><button id="refresh">Reload</button></header>
 <nav id="tabs"></nav>
 <div class="cols"><aside><h3>Topics</h3><div id="topics"></div><h3>Regions</h3><div id="regions"></div></aside>
-<main><p id="status" role="status"></p><div id="list"></div><p><button id="restore" hidden>Restore removed stories</button></p></main></div>
+<main><p id="status" role="status"></p><div id="list"></div><p><button id="restore" hidden>Restore removed stories</button> <button id="copy">Copy my feedback</button></p></main></div>
 </div>
 <script>
 const TOPICS=["Global affairs","Politics","Economy","Jobs","Health","Science","Technology","Earth","Culture"];
@@ -58,6 +59,21 @@ const urls=s=>[s.url,...(s.also||[]).map(a=>a.url)];
 function base(){if(tab==="Saved")return saved;return data.stories.filter(s=>!urls(s).some(u=>gone.includes(u))&&(tab==="This week"?s.date>=day(6):s.date===day())&&(tab!=="Breaking"||Date.now()-s.ts<72e5))}
 function side(box,names,key,cur,set){box.replaceChildren(...["",...names].map(n=>{const b=btn(n||"All",()=>{set(n);render()},"",cur===n);b.append(el("span",String(base().filter(s=>!n||s[key]===n).length)));return b}))}
 function link(text,s,card,cls){const a=el("a",text,cls);a.href=s.url;a.target="_blank";a.rel="noopener";a.onclick=()=>{if(!read.includes(s.url)){read.push(s.url);save("read",read.slice(-1000))}card.className="read"};return a}
+function ask(card,s){
+  if(card.querySelector(".why"))return;
+  const box=el("div","","why");
+  const tick=t=>{const l=el("label"),c=el("input");c.type="checkbox";l.append(c," "+t);box.append(l);return c};
+  box.append(el("strong","Why remove it?"));
+  const rep=tick("Repeated"),no=tick("Not interested"),note=el("textarea");
+  note.placeholder="Briefly, why not?";note.setAttribute("aria-label","Why you are not interested");note.hidden=true;
+  no.onchange=()=>note.hidden=!no.checked;
+  const row=el("div","","act");
+  row.append(btn("Remove",()=>{
+    const why=[rep.checked&&"Repeated",no.checked&&"Not interested"].filter(Boolean).join(", ");
+    if(why){const f=load("feedback",[]);f.push("- "+why+": "+s.headline+(no.checked&&note.value.trim()?" (because: "+note.value.trim().replace(/\s+/g," ")+")":""));save("feedback",f.slice(-60))}
+    gone.push(s.url);save("gone",gone.slice(-1000));render()}),btn("Cancel",()=>box.remove()));
+  box.append(note,row);card.append(box);
+}
 function render(){
   $("date").textContent=new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+(data.updated?", collected "+data.updated:"");
   $("tabs").replaceChildren(...["Today","This week","Breaking","Saved"].map(t=>btn(t,()=>{tab=t;topic=region="";render()},"",tab===t)));
@@ -70,7 +86,7 @@ function render(){
     h.append(link(s.headline,s,a));
     const kept=saved.some(x=>x.url===s.url);
     act.append(btn(kept?"Unsave":"Save",()=>{saved=kept?saved.filter(x=>x.url!==s.url):[s,...saved];save("saved",saved);render()}));
-    if(tab!=="Saved"){const x=btn("✕",()=>{gone.push(s.url);save("gone",gone.slice(-1000));render()},"x");x.setAttribute("aria-label","Remove story");act.append(x)}
+    if(tab!=="Saved"){const x=btn("✕",()=>ask(a,s),"x");x.setAttribute("aria-label","Remove story");act.append(x)}
     const when=new Date(s.ts).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
     a.append(tags,h,el("div",s.source+", "+when,"meta"));
     if(s.summary)a.append(el("p",s.summary));
@@ -79,7 +95,8 @@ function render(){
   $("status").textContent=error||(data.missing.length?"No stories last time from "+data.missing.join(", ")+".":list.length?"":"No stories here yet.");
   $("restore").hidden=tab==="Saved"||!gone.length;
 }
-async function get(){try{const r=await fetch("news.json?"+Date.now());if(!r.ok)throw 0;data=await r.json();error=""}catch{error="The news file didn’t load. Check that the Collect news run has finished."}render()}
+async function get(){try{const r=await fetch("news.json?"+Date.now());if(!r.ok)throw 0;data=await r.json();error=""}catch{error="The news file didn’t load. Check that the Collect news run has finished."}if(!document.querySelector(".why"))render()}
 $("refresh").onclick=get;$("restore").onclick=()=>{gone=[];save("gone",gone);render()};
+$("copy").onclick=async()=>{const t=load("feedback",[]).join("\n");try{await navigator.clipboard.writeText(t);$("copy").textContent=t?"Copied":"No feedback yet"}catch{$("copy").textContent="Copy didn’t work"}};
 render();get();setInterval(get,6e5);
 </script></body></html>
